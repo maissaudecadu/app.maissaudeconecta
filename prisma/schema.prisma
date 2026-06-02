@@ -1,0 +1,299 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN_OPERACIONAL
+  FINANCEIRO
+  COMERCIAL
+  SUPORTE
+  AGENTE
+  EMPRESA
+  BENEFICIARIO
+}
+
+enum AccountStatus {
+  LEAD
+  PENDING_PAYMENT
+  ACTIVE
+  OVERDUE
+  SUSPENDED
+  CANCELLED
+  REACTIVATION_PENDING
+}
+
+enum CustomerType {
+  PF
+  PJ
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  RECEIVED_IN_CASH
+  OVERDUE
+  REFUNDED
+  CANCELLED
+  FAILED
+}
+
+enum PaymentMethod {
+  PIX
+  BOLETO
+  CREDIT_CARD
+  CASH
+  MANUAL
+}
+
+enum CommissionType {
+  ADHESION
+  RECURRING
+  CAMPAIGN_BONUS
+  PJ_EXPANSION_BONUS
+}
+
+enum CommissionStatus {
+  PENDING
+  APPROVED
+  PAID
+  BLOCKED
+  REVERSED
+  CANCELLED
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CompanyStatus {
+  ACTIVE
+  OVERDUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum IssueSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  IGNORED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  STATUS_CHANGE
+  MANUAL_ACTIVATION
+  PAYMENT_CONFIRMED
+  PAYMENT_REPROCESSED
+  COMMISSION_GENERATED
+  COMMISSION_APPROVED
+  COMMISSION_PAID
+  COMMISSION_REVERSED
+  LOGIN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String?
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  agent        Agent?
+  auditLogs    AuditLog[]
+}
+
+model Agent {
+  id          String      @id @default(cuid())
+  userId      String?     @unique
+  user        User?       @relation(fields: [userId], references: [id])
+  name        String
+  email       String?
+  phone       String?
+  code        String      @unique
+  status      AgentStatus @default(ACTIVE)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  customers   Customer[]
+  commissions Commission[]
+}
+
+model Customer {
+  id              String        @id @default(cuid())
+  type            CustomerType
+  status          AccountStatus @default(LEAD)
+  agentId         String?
+  agent           Agent?        @relation(fields: [agentId], references: [id])
+  asaasCustomerId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  person          PersonProfile?
+  company         Company?
+  beneficiaries   Beneficiary[]
+  payments        Payment[]
+  commissions     Commission[]
+}
+
+model PersonProfile {
+  id          String   @id @default(cuid())
+  customerId  String   @unique
+  customer    Customer @relation(fields: [customerId], references: [id])
+  fullName    String
+  cpf         String   @unique
+  email       String?
+  phone       String?
+  birthDate   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Company {
+  id                 String        @id @default(cuid())
+  customerId          String        @unique
+  customer            Customer      @relation(fields: [customerId], references: [id])
+  legalName           String
+  tradeName           String?
+  cnpj                String        @unique
+  responsibleName     String
+  responsibleEmail    String?
+  responsiblePhone    String?
+  status              CompanyStatus @default(ACTIVE)
+  billingCutoffDay    Int           @default(20)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  snapshots           CompanyBillingSnapshot[]
+}
+
+model Beneficiary {
+  id           String        @id @default(cuid())
+  customerId   String
+  customer     Customer      @relation(fields: [customerId], references: [id])
+  fullName     String
+  cpf          String        @unique
+  email        String?
+  phone        String?
+  birthDate    DateTime?
+  isHolder     Boolean       @default(false)
+  relationship String?
+  status       AccountStatus @default(PENDING_PAYMENT)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  customerId       String
+  customer         Customer      @relation(fields: [customerId], references: [id])
+  asaasPaymentId   String?       @unique
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  amountCents      Int
+  dueDate          DateTime
+  paidAt           DateTime?
+  competenceMonth  Int?
+  competenceYear   Int?
+  description      String?
+  rawPayload        Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  commissions       Commission[]
+}
+
+model Commission {
+  id              String           @id @default(cuid())
+  agentId          String
+  agent            Agent            @relation(fields: [agentId], references: [id])
+  customerId       String
+  customer         Customer         @relation(fields: [customerId], references: [id])
+  paymentId        String?
+  payment          Payment?         @relation(fields: [paymentId], references: [id])
+  type             CommissionType
+  status           CommissionStatus @default(PENDING)
+  amountCents      Int
+  basisAmountCents Int
+  percentageBps    Int?
+  competenceMonth  Int?
+  competenceYear   Int?
+  generatedAt      DateTime         @default(now())
+  approvedAt       DateTime?
+  paidAt           DateTime?
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+}
+
+model CompanyBillingSnapshot {
+  id                String   @id @default(cuid())
+  companyId         String
+  company           Company  @relation(fields: [companyId], references: [id])
+  competenceMonth   Int
+  competenceYear    Int
+  activeLivesCount  Int
+  amountCents       Int
+  generatedAt       DateTime @default(now())
+  rawData           Json?
+}
+
+model OperationalIssue {
+  id          String        @id @default(cuid())
+  title       String
+  description String
+  severity    IssueSeverity @default(MEDIUM)
+  status      IssueStatus   @default(OPEN)
+  entity      String?
+  entityId    String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  resolvedAt  DateTime?
+}
+
+model AsaasWebhookEvent {
+  id             String   @id @default(cuid())
+  eventId         String?  @unique
+  eventType       String
+  asaasPaymentId  String?
+  payload         Json
+  processed       Boolean  @default(false)
+  processingError String?
+  receivedAt      DateTime @default(now())
+  processedAt     DateTime?
+}
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id])
+  action      AuditAction
+  entity      String
+  entityId    String
+  reason      String?
+  before      Json?
+  after       Json?
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime    @default(now())
+}
